@@ -185,7 +185,6 @@ class FootballAdminSite(admin.AdminSite):
             "Пополнения_кошелька",
             [
                 "id",
-                "month_id",
                 "player_id",
                 "player_username",
                 "amount",
@@ -198,7 +197,6 @@ class FootballAdminSite(admin.AdminSite):
             [
                 [
                     t.id,
-                    t.month_id,
                     t.player_id,
                     getattr(t.player, "username", ""),
                     float(t.amount),

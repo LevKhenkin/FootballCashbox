@@ -126,7 +126,6 @@ class MonthTotalsTests(BaseData):
 
     def test_collected_total_excludes_wallet_topups_but_includes_wallet_game_payments(self):
         WalletTopUp.objects.create(
-            month=self.month,
             player=self.alice,
             amount=Decimal("2000.00"),
             status=WalletTopUp.Status.CONFIRMED,
@@ -173,7 +172,6 @@ class ViewTests(BaseData):
 
     def test_player_can_pay_game_from_wallet_when_balance_sufficient(self):
         WalletTopUp.objects.create(
-            month=self.month,
             player=self.alice,
             amount=Decimal("2000.00"),
             status=WalletTopUp.Status.CONFIRMED,
@@ -194,7 +192,6 @@ class ViewTests(BaseData):
 
     def test_player_cannot_pay_game_from_wallet_when_balance_insufficient(self):
         WalletTopUp.objects.create(
-            month=self.month,
             player=self.alice,
             amount=Decimal("1000.00"),
             status=WalletTopUp.Status.CONFIRMED,
@@ -214,7 +211,6 @@ class ViewTests(BaseData):
 
     def test_wallet_page_shows_balance(self):
         WalletTopUp.objects.create(
-            month=self.month,
             player=self.alice,
             amount=Decimal("2000.00"),
             status=WalletTopUp.Status.CONFIRMED,
@@ -236,7 +232,6 @@ class ViewTests(BaseData):
         response = self.client.post(
             reverse("tracker:wallet_topup"),
             {
-                "month": self.month.pk,
                 "amount": "1000.00",
                 "method": WalletTopUp.Method.TRANSFER,
                 "paid_on": "2026-09-19",
