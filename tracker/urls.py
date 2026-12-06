@@ -21,4 +21,6 @@ urlpatterns = [
     path("summary/", views.summary, name="summary"),
     path("profile/", views.profile, name="profile"),
     path("signup/", views.signup, name="signup"),
+    path("wallet/", views.wallet, name="wallet"),
+    path("wallet/topup/", views.wallet_topup, name="wallet_topup"),
 ]

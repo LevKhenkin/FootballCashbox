@@ -6,9 +6,9 @@ from django.contrib.auth.decorators import login_required
 from django.db.models import Prefetch, Sum
 from django.shortcuts import get_object_or_404, redirect, render
 
-from .forms import ExpenseContributionForm, PaymentForm, ProfileForm
+from .forms import ExpenseContributionForm, PaymentForm, ProfileForm, WalletTopUpForm
 from .auth_forms import SignUpForm
-from .models import Expense, ExpenseContribution, Game, Month, Payment, money
+from .models import Expense, ExpenseContribution, Game, Month, Payment, WalletTopUp, money
 
 ZERO = Decimal("0.00")
 
@@ -397,6 +397,48 @@ def profile(request):
         form = ProfileForm(instance=request.user)
 
     return render(request, "tracker/profile.html", {"form": form})
+
+
+@login_required
+def wallet(request):
+    topups = (
+        WalletTopUp.objects.filter(player=request.user)
+        .select_related("month")
+        .order_by("-paid_on", "-created_at")
+    )
+    confirmed_topups = (
+        topups.filter(status=WalletTopUp.Status.CONFIRMED).aggregate(total=Sum("amount"))[
+            "total"
+        ]
+        or ZERO
+    )
+    spent = (
+        Payment.objects.filter(
+            player=request.user, status=Payment.Status.CONFIRMED, method=Payment.Method.WALLET
+        ).aggregate(total=Sum("amount"))["total"]
+        or ZERO
+    )
+    balance = money(confirmed_topups - spent)
+
+    return render(
+        request,
+        "tracker/wallet.html",
+        {"topups": topups, "balance": balance, "spent": money(spent)},
+    )
+
+
+@login_required
+def wallet_topup(request):
+    if request.method == "POST":
+        form = WalletTopUpForm(request.POST, player=request.user)
+        if form.is_valid():
+            form.save()
+            messages.success(request, "Пополнение записано и ждёт подтверждения администратора.")
+            return redirect("tracker:wallet")
+    else:
+        form = WalletTopUpForm(player=request.user)
+
+    return render(request, "tracker/wallet_topup_form.html", {"form": form})
 
 
 def signup(request):

@@ -70,11 +70,14 @@ class Month(models.Model):
     def collected_total(self) -> Decimal:
         payments_total = Payment.objects.filter(
             game__month=self, status=Payment.Status.CONFIRMED
-        ).aggregate(total=Sum("amount"))["total"]
+        ).exclude(method=Payment.Method.WALLET).aggregate(total=Sum("amount"))["total"]
         contributions_total = ExpenseContribution.objects.filter(
             expense__month=self, status=ExpenseContribution.Status.CONFIRMED
         ).aggregate(total=Sum("amount"))["total"]
-        return money((payments_total or ZERO) + (contributions_total or ZERO))
+        topups_total = WalletTopUp.objects.filter(
+            month=self, status=WalletTopUp.Status.CONFIRMED
+        ).aggregate(total=Sum("amount"))["total"]
+        return money((payments_total or ZERO) + (contributions_total or ZERO) + (topups_total or ZERO))
 
     @property
     def balance(self) -> Decimal:
@@ -181,6 +184,7 @@ class Payment(models.Model):
     class Method(models.TextChoices):
         CASH = "cash", "Наличные"
         TRANSFER = "transfer", "Перевод"
+        WALLET = "wallet", "Личный кошелёк"
         OTHER = "other", "Другое"
 
     game = models.ForeignKey(
@@ -216,6 +220,58 @@ class Payment(models.Model):
 
     def __str__(self):
         return f"{self.player} — {self.amount} ({self.game})"
+
+
+class WalletTopUp(models.Model):
+    """Пополнение личного кошелька игрока (подтверждается админом)."""
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Ожидает подтверждения"
+        CONFIRMED = "confirmed", "Подтверждён"
+        REJECTED = "rejected", "Отклонён"
+
+    class Method(models.TextChoices):
+        CASH = "cash", "Наличные"
+        TRANSFER = "transfer", "Перевод"
+        OTHER = "other", "Другое"
+
+    month = models.ForeignKey(
+        Month,
+        verbose_name="Месяц",
+        on_delete=models.PROTECT,
+        related_name="wallet_topups",
+        help_text="В каком месяце пополнены средства (для баланса месяца).",
+    )
+    player = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        verbose_name="Игрок",
+        on_delete=models.CASCADE,
+        related_name="wallet_topups",
+    )
+    amount = models.DecimalField(
+        "Сумма",
+        max_digits=10,
+        decimal_places=2,
+        validators=[MinValueValidator(Decimal("0.01"))],
+    )
+    method = models.CharField(
+        "Способ оплаты", max_length=16, choices=Method.choices, default=Method.TRANSFER
+    )
+    paid_on = models.DateField("Дата пополнения", default=timezone.localdate)
+    status = models.CharField(
+        "Статус", max_length=16, choices=Status.choices, default=Status.PENDING
+    )
+    comment = models.CharField("Комментарий", max_length=255, blank=True)
+    created_at = models.DateTimeField("Создано", auto_now_add=True)
+    updated_at = models.DateTimeField("Обновлено", auto_now=True)
+
+    class Meta:
+        verbose_name = "Пополнение кошелька"
+        verbose_name_plural = "Пополнения кошелька"
+        ordering = ["-paid_on", "-created_at"]
+
+    def __str__(self):
+        return f"{self.player} — {self.amount} ({self.month})"
 
 
 class Expense(models.Model):

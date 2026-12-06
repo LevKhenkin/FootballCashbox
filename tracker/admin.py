@@ -3,7 +3,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.admin import UserAdmin
 
 from .admin_site import admin_site
-from .models import Expense, ExpenseContribution, Game, Month, Payment
+from .models import Expense, ExpenseContribution, Game, Month, Payment, WalletTopUp
 
 User = get_user_model()
 admin_site.register(User, UserAdmin)
@@ -39,6 +39,7 @@ class MonthAdmin(admin.ModelAdmin):
         "is_closed",
     ]
     list_filter = ["year", "is_closed"]
+    search_fields = ["note"]
     inlines = [ExpenseInline]
 
     @admin.display(description="Общие траты")
@@ -109,6 +110,25 @@ class PaymentAdmin(admin.ModelAdmin):
     def reject_payments(self, request, queryset):
         updated = queryset.update(status=Payment.Status.REJECTED)
         self.message_user(request, f"Отклонено оплат: {updated}")
+
+
+@admin.register(WalletTopUp, site=admin_site)
+class WalletTopUpAdmin(admin.ModelAdmin):
+    list_display = ["player", "month", "amount", "method", "paid_on", "status"]
+    list_filter = ["status", "method", "month", "paid_on"]
+    search_fields = ["player__username", "player__first_name", "player__last_name", "comment"]
+    autocomplete_fields = ["player", "month"]
+    actions = ["confirm_topups", "reject_topups"]
+
+    @admin.action(description="Подтвердить выбранные пополнения")
+    def confirm_topups(self, request, queryset):
+        updated = queryset.update(status=WalletTopUp.Status.CONFIRMED)
+        self.message_user(request, f"Подтверждено пополнений: {updated}")
+
+    @admin.action(description="Отклонить выбранные пополнения")
+    def reject_topups(self, request, queryset):
+        updated = queryset.update(status=WalletTopUp.Status.REJECTED)
+        self.message_user(request, f"Отклонено пополнений: {updated}")
 
 
 @admin.register(Expense, site=admin_site)

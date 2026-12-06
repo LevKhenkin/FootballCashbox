@@ -11,7 +11,7 @@ from django.utils import timezone
 
 from openpyxl import Workbook
 
-from .models import Expense, ExpenseContribution, Game, Month, Payment
+from .models import Expense, ExpenseContribution, Game, Month, Payment, WalletTopUp
 
 
 User = get_user_model()
@@ -177,6 +177,38 @@ class FootballAdminSite(admin.AdminSite):
                     c.created_at,
                 ]
                 for c in ExpenseContribution.objects.select_related("player").order_by("created_at")
+            ],
+        )
+
+        _add_sheet(
+            wb,
+            "Пополнения_кошелька",
+            [
+                "id",
+                "month_id",
+                "player_id",
+                "player_username",
+                "amount",
+                "method",
+                "paid_on",
+                "status",
+                "comment",
+                "created_at",
+            ],
+            [
+                [
+                    t.id,
+                    t.month_id,
+                    t.player_id,
+                    getattr(t.player, "username", ""),
+                    float(t.amount),
+                    t.method,
+                    t.paid_on,
+                    t.status,
+                    t.comment,
+                    t.created_at,
+                ]
+                for t in WalletTopUp.objects.select_related("player").order_by("created_at")
             ],
         )
 
