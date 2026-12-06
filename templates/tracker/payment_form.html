@@ -6,6 +6,7 @@
 <div class="card narrow">
   <h1>Оплата за игру</h1>
   <p class="muted">{{ game }} · доля с игрока: {{ game.share_per_player }} · ваш долг: {{ my_debt }}</p>
+  <p class="muted">Можно выбрать способ оплаты «Личный кошелёк» — тогда сумма будет списана с подтверждённого баланса кошелька.</p>
   <form method="post">
     {% csrf_token %}
     {{ form.as_p }}

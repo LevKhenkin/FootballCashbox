@@ -6,7 +6,7 @@ from django.test import TestCase
 from django.test.utils import override_settings
 from django.urls import reverse
 
-from .models import Expense, ExpenseContribution, Game, Month, Payment
+from .models import Expense, ExpenseContribution, Game, Month, Payment, WalletTopUp
 
 
 class BaseData(TestCase):
@@ -124,6 +124,23 @@ class MonthTotalsTests(BaseData):
         # total_due = 12000 (hall), collected = 1500, starting = 2000 => balance = -8500
         self.assertEqual(self.month.balance, Decimal("-8500.00"))
 
+    def test_collected_total_excludes_wallet_topups_but_includes_wallet_game_payments(self):
+        WalletTopUp.objects.create(
+            month=self.month,
+            player=self.alice,
+            amount=Decimal("2000.00"),
+            status=WalletTopUp.Status.CONFIRMED,
+        )
+        # Topup does not affect month totals; wallet game payment does.
+        Payment.objects.create(
+            game=self.game,
+            player=self.alice,
+            amount=Decimal("1500.00"),
+            status=Payment.Status.CONFIRMED,
+            method=Payment.Method.WALLET,
+        )
+        self.assertEqual(self.month.collected_total, Decimal("1500.00"))
+
 
 class ViewTests(BaseData):
     def test_pages_require_login(self):
@@ -153,6 +170,83 @@ class ViewTests(BaseData):
         self.assertEqual(payment.player, self.alice)
         self.assertEqual(payment.game, self.game)
         self.assertEqual(payment.status, Payment.Status.PENDING)
+
+    def test_player_can_pay_game_from_wallet_when_balance_sufficient(self):
+        WalletTopUp.objects.create(
+            month=self.month,
+            player=self.alice,
+            amount=Decimal("2000.00"),
+            status=WalletTopUp.Status.CONFIRMED,
+        )
+        self.client.force_login(self.alice)
+        response = self.client.post(
+            reverse("tracker:payment_create", args=[self.game.pk]),
+            {
+                "amount": "1500.00",
+                "method": Payment.Method.WALLET,
+                "paid_on": "2026-09-19",
+                "comment": "из кошелька",
+            },
+        )
+        self.assertRedirects(response, reverse("tracker:game_detail", args=[self.game.pk]))
+        p = Payment.objects.get(method=Payment.Method.WALLET)
+        self.assertEqual(p.status, Payment.Status.CONFIRMED)
+
+    def test_player_cannot_pay_game_from_wallet_when_balance_insufficient(self):
+        WalletTopUp.objects.create(
+            month=self.month,
+            player=self.alice,
+            amount=Decimal("1000.00"),
+            status=WalletTopUp.Status.CONFIRMED,
+        )
+        self.client.force_login(self.alice)
+        response = self.client.post(
+            reverse("tracker:payment_create", args=[self.game.pk]),
+            {
+                "amount": "1500.00",
+                "method": Payment.Method.WALLET,
+                "paid_on": "2026-09-19",
+                "comment": "из кошелька",
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Недостаточно средств")
+
+    def test_wallet_page_shows_balance(self):
+        WalletTopUp.objects.create(
+            month=self.month,
+            player=self.alice,
+            amount=Decimal("2000.00"),
+            status=WalletTopUp.Status.CONFIRMED,
+        )
+        Payment.objects.create(
+            game=self.game,
+            player=self.alice,
+            amount=Decimal("500.00"),
+            status=Payment.Status.CONFIRMED,
+            method=Payment.Method.WALLET,
+        )
+        self.client.force_login(self.alice)
+        response = self.client.get(reverse("tracker:wallet"))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["balance"], Decimal("1500.00"))
+
+    def test_player_can_create_wallet_topup(self):
+        self.client.force_login(self.alice)
+        response = self.client.post(
+            reverse("tracker:wallet_topup"),
+            {
+                "month": self.month.pk,
+                "amount": "1000.00",
+                "method": WalletTopUp.Method.TRANSFER,
+                "paid_on": "2026-09-19",
+                "comment": "пополнение",
+            },
+        )
+        self.assertRedirects(response, reverse("tracker:wallet"))
+        t = WalletTopUp.objects.get()
+        self.assertEqual(t.player, self.alice)
+        self.assertEqual(t.status, WalletTopUp.Status.PENDING)
 
     def test_player_can_join_game(self):
         carol = User.objects.create_user("carol", password="pass12345")

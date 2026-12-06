@@ -1,7 +1,8 @@
 from django import forms
 from django.contrib.auth import get_user_model
+from django.db.models import Sum
 
-from .models import ExpenseContribution, Payment
+from .models import ExpenseContribution, Payment, WalletTopUp, money
 
 User = get_user_model()
 
@@ -30,9 +31,38 @@ class PaymentForm(forms.ModelForm):
             payment.game = self.game
         if self.player is not None:
             payment.player = self.player
+        # If paying from wallet, confirm immediately (funds are already confirmed).
+        if payment.method == Payment.Method.WALLET:
+            payment.status = Payment.Status.CONFIRMED
         if commit:
             payment.save()
         return payment
+
+    def clean(self):
+        cleaned = super().clean()
+        method = cleaned.get("method")
+        amount = cleaned.get("amount")
+        if method == Payment.Method.WALLET and amount and self.player:
+            confirmed_topups = (
+                WalletTopUp.objects.filter(
+                    player=self.player, status=WalletTopUp.Status.CONFIRMED
+                ).aggregate(total=Sum("amount"))["total"]
+                or 0
+            )
+            spent = (
+                Payment.objects.filter(
+                    player=self.player,
+                    status=Payment.Status.CONFIRMED,
+                    method=Payment.Method.WALLET,
+                ).aggregate(total=Sum("amount"))["total"]
+                or 0
+            )
+            balance = money(confirmed_topups - spent)
+            if money(amount) > balance:
+                raise forms.ValidationError(
+                    f"Недостаточно средств в кошельке. Доступно: {balance}"
+                )
+        return cleaned
 
 
 class ExpenseContributionForm(forms.ModelForm):
@@ -81,3 +111,25 @@ class ProfileForm(forms.ModelForm):
     def clean_email(self):
         email = (self.cleaned_data.get("email") or "").strip()
         return email
+
+
+class WalletTopUpForm(forms.ModelForm):
+    class Meta:
+        model = WalletTopUp
+        fields = ["month", "amount", "method", "paid_on", "comment"]
+        widgets = {
+            "paid_on": forms.DateInput(attrs={"type": "date"}),
+            "comment": forms.TextInput(attrs={"placeholder": "Например: перевёл на карту"}),
+        }
+
+    def __init__(self, *args, player=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.player = player
+
+    def save(self, commit=True):
+        topup = super().save(commit=False)
+        if self.player is not None:
+            topup.player = self.player
+        if commit:
+            topup.save()
+        return topup

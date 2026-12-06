@@ -4,7 +4,7 @@ from django.contrib.auth.models import User
 from django.core.management.base import BaseCommand
 from django.utils import timezone
 
-from tracker.models import Expense, ExpenseContribution, Game, Month, Payment
+from tracker.models import Expense, ExpenseContribution, Game, Month, Payment, WalletTopUp
 
 
 class Command(BaseCommand):
@@ -93,6 +93,15 @@ class Command(BaseCommand):
                 player=players[2],
                 amount=Decimal("500.00"),
                 status=ExpenseContribution.Status.PENDING,
+            )
+
+        if not WalletTopUp.objects.filter(player=players[0]).exists():
+            WalletTopUp.objects.create(
+                month=month,
+                player=players[0],
+                amount=Decimal("2000.00"),
+                status=WalletTopUp.Status.CONFIRMED,
+                comment="Пополнение кошелька",
             )
 
         self.stdout.write(

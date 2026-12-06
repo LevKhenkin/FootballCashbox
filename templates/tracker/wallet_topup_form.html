@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+
+{% block title %}Пополнить кошелёк — Футбольная касса{% endblock %}
+
+{% block content %}
+<div class="card narrow">
+  <h1>Пополнение кошелька</h1>
+  <form method="post">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button class="primary" type="submit">Сохранить</button>
+    <a class="btn" href="{% url 'tracker:wallet' %}">Отмена</a>
+  </form>
+</div>
+{% endblock %}
+
