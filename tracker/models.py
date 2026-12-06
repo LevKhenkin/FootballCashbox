@@ -70,14 +70,11 @@ class Month(models.Model):
     def collected_total(self) -> Decimal:
         payments_total = Payment.objects.filter(
             game__month=self, status=Payment.Status.CONFIRMED
-        ).exclude(method=Payment.Method.WALLET).aggregate(total=Sum("amount"))["total"]
+        ).aggregate(total=Sum("amount"))["total"]
         contributions_total = ExpenseContribution.objects.filter(
             expense__month=self, status=ExpenseContribution.Status.CONFIRMED
         ).aggregate(total=Sum("amount"))["total"]
-        topups_total = WalletTopUp.objects.filter(
-            month=self, status=WalletTopUp.Status.CONFIRMED
-        ).aggregate(total=Sum("amount"))["total"]
-        return money((payments_total or ZERO) + (contributions_total or ZERO) + (topups_total or ZERO))
+        return money((payments_total or ZERO) + (contributions_total or ZERO))
 
     @property
     def balance(self) -> Decimal:

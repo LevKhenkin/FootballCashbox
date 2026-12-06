@@ -124,14 +124,14 @@ class MonthTotalsTests(BaseData):
         # total_due = 12000 (hall), collected = 1500, starting = 2000 => balance = -8500
         self.assertEqual(self.month.balance, Decimal("-8500.00"))
 
-    def test_collected_total_includes_wallet_topups_but_excludes_wallet_game_payments(self):
+    def test_collected_total_excludes_wallet_topups_but_includes_wallet_game_payments(self):
         WalletTopUp.objects.create(
             month=self.month,
             player=self.alice,
             amount=Decimal("2000.00"),
             status=WalletTopUp.Status.CONFIRMED,
         )
-        # Wallet payment should NOT count as external inflow.
+        # Topup does not affect month totals; wallet game payment does.
         Payment.objects.create(
             game=self.game,
             player=self.alice,
@@ -139,7 +139,7 @@ class MonthTotalsTests(BaseData):
             status=Payment.Status.CONFIRMED,
             method=Payment.Method.WALLET,
         )
-        self.assertEqual(self.month.collected_total, Decimal("2000.00"))
+        self.assertEqual(self.month.collected_total, Decimal("1500.00"))
 
 
 class ViewTests(BaseData):
