@@ -403,7 +403,6 @@ def profile(request):
 def wallet(request):
     topups = (
         WalletTopUp.objects.filter(player=request.user)
-        .select_related("month")
         .order_by("-paid_on", "-created_at")
     )
     confirmed_topups = (

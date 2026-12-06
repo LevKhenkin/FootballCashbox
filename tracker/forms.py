@@ -116,7 +116,7 @@ class ProfileForm(forms.ModelForm):
 class WalletTopUpForm(forms.ModelForm):
     class Meta:
         model = WalletTopUp
-        fields = ["month", "amount", "method", "paid_on", "comment"]
+        fields = ["amount", "method", "paid_on", "comment"]
         widgets = {
             "paid_on": forms.DateInput(attrs={"type": "date"}),
             "comment": forms.TextInput(attrs={"placeholder": "Например: перевёл на карту"}),

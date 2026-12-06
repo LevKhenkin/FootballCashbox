@@ -232,13 +232,6 @@ class WalletTopUp(models.Model):
         TRANSFER = "transfer", "Перевод"
         OTHER = "other", "Другое"
 
-    month = models.ForeignKey(
-        Month,
-        verbose_name="Месяц",
-        on_delete=models.PROTECT,
-        related_name="wallet_topups",
-        help_text="В каком месяце пополнены средства (для баланса месяца).",
-    )
     player = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         verbose_name="Игрок",
@@ -268,7 +261,7 @@ class WalletTopUp(models.Model):
         ordering = ["-paid_on", "-created_at"]
 
     def __str__(self):
-        return f"{self.player} — {self.amount} ({self.month})"
+        return f"{self.player} — {self.amount} ({self.paid_on})"
 
 
 class Expense(models.Model):

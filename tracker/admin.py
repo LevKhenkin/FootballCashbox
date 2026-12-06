@@ -114,10 +114,10 @@ class PaymentAdmin(admin.ModelAdmin):
 
 @admin.register(WalletTopUp, site=admin_site)
 class WalletTopUpAdmin(admin.ModelAdmin):
-    list_display = ["player", "month", "amount", "method", "paid_on", "status"]
-    list_filter = ["status", "method", "month", "paid_on"]
+    list_display = ["player", "amount", "method", "paid_on", "status"]
+    list_filter = ["status", "method", "paid_on"]
     search_fields = ["player__username", "player__first_name", "player__last_name", "comment"]
-    autocomplete_fields = ["player", "month"]
+    autocomplete_fields = ["player"]
     actions = ["confirm_topups", "reject_topups"]
 
     @admin.action(description="Подтвердить выбранные пополнения")

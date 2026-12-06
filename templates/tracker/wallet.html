@@ -15,20 +15,19 @@
 <h2>История пополнений</h2>
 <table class="grid">
   <thead>
-    <tr><th>Дата</th><th>Месяц</th><th>Сумма</th><th>Способ</th><th>Статус</th><th>Комментарий</th></tr>
+    <tr><th>Дата</th><th>Сумма</th><th>Способ</th><th>Статус</th><th>Комментарий</th></tr>
   </thead>
   <tbody>
     {% for t in topups %}
       <tr>
         <td>{{ t.paid_on }}</td>
-        <td>{{ t.month }}</td>
         <td>{{ t.amount }}</td>
         <td>{{ t.get_method_display }}</td>
         <td><span class="status {{ t.status }}">{{ t.get_status_display }}</span></td>
         <td>{{ t.comment }}</td>
       </tr>
     {% empty %}
-      <tr><td colspan="6" class="empty">Пополнений пока нет.</td></tr>
+      <tr><td colspan="5" class="empty">Пополнений пока нет.</td></tr>
     {% endfor %}
   </tbody>
 </table>

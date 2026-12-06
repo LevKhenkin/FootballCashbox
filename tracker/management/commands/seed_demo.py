@@ -97,7 +97,6 @@ class Command(BaseCommand):
 
         if not WalletTopUp.objects.filter(player=players[0]).exists():
             WalletTopUp.objects.create(
-                month=month,
                 player=players[0],
                 amount=Decimal("2000.00"),
                 status=WalletTopUp.Status.CONFIRMED,
