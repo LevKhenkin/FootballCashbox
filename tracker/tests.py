@@ -1,10 +1,13 @@
+import threading
 from decimal import Decimal
 
 from django.contrib.auth.models import User
 from django.core import mail
-from django.test import TestCase
+from django.db import connection
+from django.test import Client, TestCase, TransactionTestCase
 from django.test.utils import override_settings
 from django.urls import reverse
+from django.utils import timezone
 
 from .models import Expense, ExpenseContribution, Game, Month, Payment, WalletTopUp
 
@@ -185,8 +188,13 @@ class ViewTests(BaseData):
                 "paid_on": "2026-09-19",
                 "comment": "из кошелька",
             },
+            follow=True,
         )
-        self.assertRedirects(response, reverse("tracker:game_detail", args=[self.game.pk]))
+        self.assertEqual(
+            response.redirect_chain,
+            [(reverse("tracker:game_detail", args=[self.game.pk]), 302)],
+        )
+        self.assertContains(response, "списана с кошелька")
         p = Payment.objects.get(method=Payment.Method.WALLET)
         self.assertEqual(p.status, Payment.Status.CONFIRMED)
 
@@ -373,6 +381,101 @@ class ViewTests(BaseData):
         response = self.client.get(reverse("login"))
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Восстановить")
+
+
+class WalletConcurrencyTests(TransactionTestCase):
+    def setUp(self):
+        self.month = Month.objects.create(year=2026, month=9, hall_fee=Decimal("12000"))
+        self.game = Game.objects.create(month=self.month, cost=Decimal("5000"))
+        self.alice = User.objects.create_user("alice", password="pass12345")
+        self.game.players.add(self.alice)
+        self.clients = []
+        for _ in range(2):
+            client = Client()
+            client.force_login(self.alice)
+            self.clients.append(client)
+
+    def _post_wallet(self, client, amount, outcomes):
+        connection.close()
+        try:
+            self.barrier.wait(timeout=10)
+            response = client.post(
+                reverse("tracker:payment_create", args=[self.game.pk]),
+                {
+                    "amount": amount,
+                    "method": Payment.Method.WALLET,
+                    "paid_on": "2026-09-19",
+                    "comment": "из кошелька",
+                },
+            )
+            outcomes.append((response.status_code, response.content))
+        except Exception as exc:
+            outcomes.append((repr(exc), b""))
+        finally:
+            connection.close()
+
+    def _race(self, amount):
+        self.barrier = threading.Barrier(2)
+        outcomes = []
+        connection.close()
+        threads = [
+            threading.Thread(target=self._post_wallet, args=(client, amount, outcomes))
+            for client in self.clients
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        return outcomes
+
+    def test_overlapping_wallet_payments_cannot_overdraw(self):
+        stamp = timezone.now()
+        self.alice.last_login = stamp
+        self.alice.save(update_fields=["last_login"])
+        for _ in range(12):
+            Payment.objects.filter(player=self.alice).delete()
+            WalletTopUp.objects.filter(player=self.alice).delete()
+            WalletTopUp.objects.create(
+                player=self.alice,
+                amount=Decimal("1000.00"),
+                status=WalletTopUp.Status.CONFIRMED,
+            )
+            outcomes = self._race("1000.00")
+            confirmed = Payment.objects.filter(
+                player=self.alice,
+                method=Payment.Method.WALLET,
+                status=Payment.Status.CONFIRMED,
+            )
+            codes = [code for code, _body in outcomes]
+            self.assertEqual(codes.count(302), 1, outcomes)
+            self.assertEqual(codes.count(200), 1, outcomes)
+            denied = next(body for code, body in outcomes if code == 200)
+            self.assertIn("Недостаточно средств".encode(), denied)
+            self.assertEqual(confirmed.count(), 1)
+            self.assertEqual(sum(payment.amount for payment in confirmed), Decimal("1000.00"))
+
+        self.alice.refresh_from_db()
+        self.assertEqual(self.alice.last_login, stamp)
+
+    def test_overlapping_wallet_payments_both_succeed_when_balance_covers_both(self):
+        for _ in range(8):
+            Payment.objects.filter(player=self.alice).delete()
+            WalletTopUp.objects.filter(player=self.alice).delete()
+            WalletTopUp.objects.create(
+                player=self.alice,
+                amount=Decimal("2000.00"),
+                status=WalletTopUp.Status.CONFIRMED,
+            )
+            outcomes = self._race("1000.00")
+            confirmed = Payment.objects.filter(
+                player=self.alice,
+                method=Payment.Method.WALLET,
+                status=Payment.Status.CONFIRMED,
+            )
+            codes = [code for code, _body in outcomes]
+            self.assertEqual(codes.count(302), 2, codes)
+            self.assertEqual(confirmed.count(), 2)
+            self.assertEqual(sum(payment.amount for payment in confirmed), Decimal("2000.00"))
 
 
 class AdminExportTests(TestCase):

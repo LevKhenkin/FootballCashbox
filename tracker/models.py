@@ -264,6 +264,25 @@ class WalletTopUp(models.Model):
         return f"{self.player} — {self.amount} ({self.paid_on})"
 
 
+def wallet_balance(player) -> Decimal:
+    """Подтверждённые пополнения минус подтверждённые оплаты игр из кошелька."""
+    confirmed_topups = (
+        WalletTopUp.objects.filter(
+            player=player, status=WalletTopUp.Status.CONFIRMED
+        ).aggregate(total=Sum("amount"))["total"]
+        or ZERO
+    )
+    spent = (
+        Payment.objects.filter(
+            player=player,
+            status=Payment.Status.CONFIRMED,
+            method=Payment.Method.WALLET,
+        ).aggregate(total=Sum("amount"))["total"]
+        or ZERO
+    )
+    return money(confirmed_topups - spent)
+
+
 class Expense(models.Model):
     """Общая трата команды, например покупка мяча."""
 

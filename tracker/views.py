@@ -3,12 +3,22 @@ from decimal import Decimal
 from django.contrib import messages
 from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
+from django.core.exceptions import ValidationError
 from django.db.models import Prefetch, Sum
 from django.shortcuts import get_object_or_404, redirect, render
 
 from .forms import ExpenseContributionForm, PaymentForm, ProfileForm, WalletTopUpForm
 from .auth_forms import SignUpForm
-from .models import Expense, ExpenseContribution, Game, Month, Payment, WalletTopUp, money
+from .models import (
+    Expense,
+    ExpenseContribution,
+    Game,
+    Month,
+    Payment,
+    WalletTopUp,
+    money,
+    wallet_balance,
+)
 
 ZERO = Decimal("0.00")
 
@@ -111,11 +121,18 @@ def payment_create(request, game_id):
     if request.method == "POST":
         form = PaymentForm(request.POST, game=game, player=request.user)
         if form.is_valid():
-            form.save()
-            messages.success(
-                request, "Оплата записана и ждёт подтверждения администратора."
-            )
-            return redirect("tracker:game_detail", game_id=game.id)
+            try:
+                payment = form.save()
+            except ValidationError as exc:
+                form.add_error(None, exc)
+            else:
+                if payment.method == Payment.Method.WALLET:
+                    messages.success(request, "Оплата списана с кошелька и подтверждена.")
+                else:
+                    messages.success(
+                        request, "Оплата записана и ждёт подтверждения администратора."
+                    )
+                return redirect("tracker:game_detail", game_id=game.id)
     else:
         form = PaymentForm(game=game, player=request.user)
 
@@ -405,19 +422,12 @@ def wallet(request):
         WalletTopUp.objects.filter(player=request.user)
         .order_by("-paid_on", "-created_at")
     )
-    confirmed_topups = (
-        topups.filter(status=WalletTopUp.Status.CONFIRMED).aggregate(total=Sum("amount"))[
-            "total"
-        ]
-        or ZERO
-    )
-    spent = (
+    spent = money(
         Payment.objects.filter(
             player=request.user, status=Payment.Status.CONFIRMED, method=Payment.Method.WALLET
         ).aggregate(total=Sum("amount"))["total"]
-        or ZERO
     )
-    balance = money(confirmed_topups - spent)
+    balance = wallet_balance(request.user)
 
     return render(
         request,

@@ -106,6 +106,12 @@ DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.sqlite3',
         'NAME': BASE_DIR / 'db.sqlite3',
+        # Django's default :memory: test database uses a shared cache, which
+        # rejects the second writer instead of waiting. A file matches production
+        # SQLite, where the wallet spend lock can block the overlapping request.
+        'TEST': {
+            'NAME': BASE_DIR / 'test_db.sqlite3',
+        },
     }
 }
 

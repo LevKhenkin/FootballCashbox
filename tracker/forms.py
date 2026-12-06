@@ -1,8 +1,10 @@
 from django import forms
 from django.contrib.auth import get_user_model
-from django.db.models import Sum
+from django.core.exceptions import ValidationError
+from django.db import transaction
+from django.db.models import F
 
-from .models import ExpenseContribution, Payment, WalletTopUp, money
+from .models import ExpenseContribution, Payment, WalletTopUp, money, wallet_balance
 
 User = get_user_model()
 
@@ -34,30 +36,36 @@ class PaymentForm(forms.ModelForm):
         # If paying from wallet, confirm immediately (funds are already confirmed).
         if payment.method == Payment.Method.WALLET:
             payment.status = Payment.Status.CONFIRMED
+            if commit and self.player is not None:
+                self._save_wallet_payment(payment)
+                return payment
         if commit:
             payment.save()
         return payment
+
+    def _save_wallet_payment(self, payment):
+        """Confirm a wallet payment only if the balance still covers it.
+
+        clean() and save() are separate, so two overlapping requests can both
+        pass clean() before either insert. SQLite cannot SELECT FOR UPDATE.
+        Updating the user row takes the write lock before the balance is read
+        again; the other request waits, then sees the payment that was just saved.
+        """
+        with transaction.atomic():
+            User.objects.filter(pk=self.player.pk).update(last_login=F("last_login"))
+            balance = wallet_balance(self.player)
+            if money(payment.amount) > balance:
+                raise ValidationError(
+                    f"Недостаточно средств в кошельке. Доступно: {balance}"
+                )
+            payment.save()
 
     def clean(self):
         cleaned = super().clean()
         method = cleaned.get("method")
         amount = cleaned.get("amount")
         if method == Payment.Method.WALLET and amount and self.player:
-            confirmed_topups = (
-                WalletTopUp.objects.filter(
-                    player=self.player, status=WalletTopUp.Status.CONFIRMED
-                ).aggregate(total=Sum("amount"))["total"]
-                or 0
-            )
-            spent = (
-                Payment.objects.filter(
-                    player=self.player,
-                    status=Payment.Status.CONFIRMED,
-                    method=Payment.Method.WALLET,
-                ).aggregate(total=Sum("amount"))["total"]
-                or 0
-            )
-            balance = money(confirmed_topups - spent)
+            balance = wallet_balance(self.player)
             if money(amount) > balance:
                 raise forms.ValidationError(
                     f"Недостаточно средств в кошельке. Доступно: {balance}"
